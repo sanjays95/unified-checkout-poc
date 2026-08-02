@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Unified Checkout POC</title>
+  <style>
+    body { font-family: -apple-system, Roboto, sans-serif; padding: 16px; margin: 0; }
+    h3 { margin-top: 0; }
+    #payment-buttons { min-height: 8px; margin-bottom: 16px; }
+    #retryBtn { display: none; padding: 14px 20px; font-size: 16px; width: 100%; border-radius: 8px; border: none; background: #1a237e; color: #fff; }
+    #retryBtn:disabled { opacity: 0.5; }
+    #log { background: #111; color: #0f0; font-size: 12px; padding: 8px; height: 140px; overflow: auto; white-space: pre-wrap; border-radius: 6px; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <h3>Unified Checkout (test)</h3>
+  <div id="amountLine"></div>
+
+  <div id="payment-buttons"></div>
+  <!-- Hidden by default (see CSS) — only shown if launchCheckout() below
+       throws, so you're not stuck if the first attempt fails. -->
+  <button id="retryBtn">Retry</button>
+
+  <p>Debug log:</p>
+  <div id="log"></div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const amount = params.get('amount') || '21.00';
+    const currency = params.get('currency') || 'USD';
+    document.getElementById('amountLine').textContent = 'Amount: ' + amount + ' ' + currency;
+
+    function log(msg) {
+      const el = document.getElementById('log');
+      el.textContent += msg + '\n';
+      el.scrollTop = el.scrollHeight;
+      console.log(msg);
+    }
+
+    // Sends a result back to the Flutter app. Falls back to console logging
+    // when opened directly in a desktop/mobile browser (no Flutter bridge).
+    function notifyFlutter(payload) {
+      const message = JSON.stringify(payload);
+      if (window.FlutterChannel && window.FlutterChannel.postMessage) {
+        window.FlutterChannel.postMessage(message);
+      } else {
+        log('[no FlutterChannel present] ' + message);
+      }
+    }
+
+    // The capture context is a JWT; clientLibrary/clientLibraryIntegrity live
+    // inside its base64url-encoded payload (the "data" object) — see docs
+    // "Loading the JavaScript Library".
+    function decodeJwtPayload(jwt) {
+      const payload = jwt.split('.')[1];
+      const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+      const json = decodeURIComponent(
+        atob(padded)
+          .split('')
+          .map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))
+          .join('')
+      );
+      return JSON.parse(json);
+    }
+
+    function loadScript(src, integrity) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        if (integrity) {
+          s.integrity = integrity;
+          s.crossOrigin = 'anonymous';
+        }
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Failed to load Unified Checkout JS from ' + src));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function launchCheckout() {
+      const retryBtn = document.getElementById('retryBtn');
+      retryBtn.style.display = 'none';
+      retryBtn.disabled = true;
+
+      let client;
+      let checkout;
+      try {
+        log('Requesting capture context for ' + amount + ' ' + currency + '...');
+        const sessionRes = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount, currency }),
+        });
+
+        if (!sessionRes.ok) {
+          throw new Error('Backend /api/session failed: ' + (await sessionRes.text()));
+        }
+
+        const { captureContext } = await sessionRes.json();
+        log('Got capture context JWT.');
+
+        // The decoded JWT payload looks like { flx: {...}, ctx: [{ type, data }] }.
+        // clientLibrary/clientLibraryIntegrity live inside ctx[0].data, not at
+        // the top level.
+        const { clientLibrary, clientLibraryIntegrity } = decodeJwtPayload(captureContext).ctx[0].data;
+        log('Loading Unified Checkout JS from ' + clientLibrary);
+        await loadScript(clientLibrary, clientLibraryIntegrity);
+
+        client = await VAS.UnifiedCheckout(captureContext);
+        checkout = await client.createCheckout();
+
+        log('Mounting payment button list (card / Click to Pay / Google Pay)...');
+        const result = await checkout.mount('#payment-buttons');
+
+        log('Payment flow finished.');
+        notifyFlutter({ status: 'success', result });
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        log('ERROR: ' + message);
+        notifyFlutter({
+          status: 'error',
+          reason: err && err.reason,
+          message,
+        });
+        // Something went wrong before payment buttons could render — give
+        // the user a way to try again without reloading the whole page.
+        retryBtn.style.display = 'block';
+      } finally {
+        if (checkout) checkout.destroy();
+        if (client) client.destroy();
+        retryBtn.disabled = false;
+      }
+    }
+
+    document.getElementById('retryBtn').addEventListener('click', launchCheckout);
+
+    // Auto-run on page load instead of waiting for a tap — one less click
+    // between the cart and seeing the payment buttons.
+    launchCheckout();
+  </script>
+</body>
+</html>

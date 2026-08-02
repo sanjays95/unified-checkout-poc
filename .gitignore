@@ -1,0 +1,7 @@
+.DS_Store
+
+# Never commit real secrets, regardless of where a .env ends up.
+**/.env
+
+# Local-only Claude Code permission settings — not meant to be shared.
+.claude/settings.local.json

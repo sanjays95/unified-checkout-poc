@@ -1,0 +1,18 @@
+{
+  "name": "unified-checkout-poc-server",
+  "version": "1.0.0",
+  "description": "Minimal backend for the Unified Checkout Flutter POC: generates the capture context (Sessions API) and serves the checkout.html page that hosts the Unified Checkout JS SDK.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}
