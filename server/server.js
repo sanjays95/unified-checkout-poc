@@ -91,7 +91,7 @@ app.post('/api/session', async (req, res) => {
     // TODO(Apple Pay): once you have a paid Apple Developer account, a
     // registered Merchant ID, and have hosted the domain-association file
     // (see README "Apple Pay TODO"), add 'APPLEPAY' to this list.
-    allowedPaymentTypes: ['PANENTRY', 'GOOGLEPAY'],
+    allowedPaymentTypes: ['PANENTRY', 'GOOGLEPAY','CLICKTOPAY','APPLEPAY'],
     allowedCardNetworks: ['VISA', 'MASTERCARD', 'AMEX'],
 
     captureMandate: {
