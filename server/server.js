@@ -12,7 +12,7 @@ const {
   CYBS_SHARED_SECRET,
   CYBS_HOST = 'apitest.cybersource.com',
   PUBLIC_ORIGIN,
-  PORT = 3000,
+  PORT = 5000,
 } = process.env;
 
 for (const [name, val] of Object.entries({
@@ -28,6 +28,16 @@ for (const [name, val] of Object.entries({
 
 const app = express();
 app.use(express.json());
+
+// Apple Pay domain verification file. Must be served with no extension and a
+// plain-text content type; express.static ignores dotfiles/dot-directories by
+// default, so this needs an explicit route rather than relying on the static
+// middleware below.
+app.get('/.well-known/apple-developer-merchantid-domain-association', (req, res) => {
+  res.type('text/plain');
+  res.sendFile(path.join(__dirname, 'public', '.well-known', 'apple-developer-merchantid-domain-association'));
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 /**
@@ -87,11 +97,7 @@ app.post('/api/session', async (req, res) => {
     locale: 'en_US',
     country: 'US',
 
-    // Card entry, Click to Pay, Google Pay are wired up for this POC.
-    // TODO(Apple Pay): once you have a paid Apple Developer account, a
-    // registered Merchant ID, and have hosted the domain-association file
-    // (see README "Apple Pay TODO"), add 'APPLEPAY' to this list.
-    allowedPaymentTypes: ['PANENTRY', 'GOOGLEPAY','CLICKTOPAY','APPLEPAY'],
+    allowedPaymentTypes: ['PANENTRY', 'GOOGLEPAY', 'CLICKTOPAY', 'APPLEPAY'],
     allowedCardNetworks: ['VISA', 'MASTERCARD', 'AMEX'],
 
     captureMandate: {
